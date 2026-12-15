@@ -1,7 +1,7 @@
 {
   "name": "formatry-api",
-  "version": "0.4.0",
-  "description": "Create advertising images from your product photos and brand copy.",
+  "version": "0.5.0",
+  "description": "Create and edit Formatry campaigns, brand kits, storyboards, scenes and private social drafts.",
   "author": {
     "name": "Mikhail Drozdov",
     "email": "support@formatry.cc",
@@ -19,15 +19,16 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Formatry",
-    "shortDescription": "Create ads from photos & copy",
-    "longDescription": "Create campaign ad concepts from local product photos and brand copy, edit and preview them, and save verified raster files directly in your Codex workspace. Native OAuth connects your account.",
+    "shortDescription": "Design ads and plan posts",
+    "longDescription": "Create ads from photos, edit saved designs and preview animation. Use your Brand Kit for product mockups, prepare App Store screenshots and edit Image Flow graphs. Save scenes for Loopmaker, Mockup Lens and Moootion. In eligible workspaces, plan campaigns and prepare private SuperSMM drafts without publishing.",
     "developerName": "Mikhail Drozdov",
     "category": "Creativity",
     "capabilities": [
       "Create ad images from your photos and text",
       "Adapt designs for posts, stories and banners",
       "Try new headlines, calls to action and colors",
-      "Preview changes to your saved designs"
+      "Edit and preview saved designs in embedded Studio",
+      "Animate saved banners and export WebP, GIF or MP4"
     ],
     "websiteURL": "https://formatry.cc",
     "privacyPolicyURL": "https://formatry.cc/privacy",
@@ -46,7 +47,11 @@
     "com.openai": {
       "onboardingSkill": "./skills/formatry-api/SKILL.md",
       "review": {
-        "demo_recording_url": "https://github.com/iddictive/formatry-plugin/releases/download/review-demo-0.4.0/formatry-plugin-review-v2.mp4",
+        "prompts": [
+          "Show my saved Brand Kits and tell me which one I can use for a product mockup.",
+          "Find the latest completed Image Flow run in my project and show which assets are ready.",
+          "Create one private social draft for tomorrow, read it back and leave it unpublished."
+        ],
         "test_cases": {
           "positive": [
             {
@@ -56,27 +61,27 @@
               "expected_behavior": "The authenticated demo account returns authenticated: true, status: \"credential_present\", and a safe next action. It returns no credential and does not claim that other Studio capabilities are ready."
             },
             {
-              "description": "Use the authenticated demo account with deterministic sample balance and preview quota; keep the two allowances distinct.",
-              "prompt": "Check balance and preview quota before creating anything.",
-              "tools_triggered": "formatry_check_balance, formatry_get_preview_quota",
-              "expected_behavior": "Return separate structured balance and preview-quota values with recovery metadata; do not treat one allowance as the other."
+              "description": "Use the dedicated reviewer account's existing ordinary credits and saved demo creative. Repeat GIF, animated WebP and MP4 as separate exact-revision output selections, approving each quoted ordinary credit cost. Animation shares Studio's account balance; no subscription or separate Animation quota is required. The free-image allowance does not cover Animation.",
+              "prompt": "Check my account balance and preview allowance, animate my saved demo banner for three seconds and show the moving preview. Quote one GIF using my existing ordinary credits and wait for my approval of its exact cost. After I approve, return the actual file without buying credits or starting a subscription.",
+              "tools_triggered": "formatry_check_balance, formatry_get_preview_quota, formatry_get_studio_creative, formatry_set_studio_workspace_mode, formatry_set_studio_delivery_spec, formatry_create_studio_animation_preview, formatry_create_studio_export_quote, formatry_confirm_credit_export, formatry_wait_for_generation_job, formatry_get_artifact_manifest, formatry_download_artifact_file",
+              "expected_behavior": "Read the exact creative revision, select Animation and configure its released profile with complete three-second motion settings through typed operations, retaining revisions. Show the moving protected WebP, exact output, fresh account-balance funding source and ordinary credit cost. After approval, confirm the unchanged quote with matching approvedUnits and stable idempotency key through formatry_confirm_credit_export. Use the same allocator as Studio, follow the existing job to success, require a ready manifest and return the actual file. Unchanged confirmation replay retains its job and avoids a second debit. Images settings remain intact. Insufficient ordinary funds fail without a new job, debit, checkout, upsell or fabricated success; old included-only quotes require a fresh quote and cost approval."
             },
             {
-              "description": "Use the dedicated reviewer workspace with its saved demo creative. No local file attachment is required.",
-              "prompt": "List my Studio projects, open Formatry Plugin Review, and inspect its saved demo creative without changing it.",
-              "tools_triggered": "formatry_list_studio_projects, formatry_list_studio_project_creatives, formatry_get_studio_creative",
-              "expected_behavior": "Return the account-owned project and creative with exact ids and current revision. Report its editable fields without modifying the creative or inventing assets."
+              "description": "Use the dedicated reviewer workspace. Create one named review campaign with two independent blank concepts; this persists design data without rendering or consuming export allowance. Retain its returned ids for recovery, and inspect the separate existing Formatry Plugin Review demo used by the export/edit cases.",
+              "prompt": "Create a new campaign named Formatry Plugin Review 0.5.0 with two independent concepts named Launch and Reminder. Read both saved concepts and open Launch in embedded Studio. Then list my projects and inspect the existing Formatry Plugin Review demo without changing it. Do not render or export anything.",
+              "tools_triggered": "formatry_start_creative, formatry_add_creative, formatry_open_studio, formatry_list_studio_projects, formatry_list_studio_project_creatives, formatry_get_studio_creative",
+              "expected_behavior": "Start one account-owned project and its first named raster creative with a stable creation key, add the second blank creative to that same project with its own stable key, and read both exact revisions. Return the account-owned ids and current revisions; do not claim a clone, rendered output, export or debit. An unchanged creation replay returns the original targets without resetting later edits. List and inspect the separate existing demo without mutating it; retain its exact revision for subsequent cases."
             },
             {
-              "description": "Use the normal zero-credit, non-unlimited OAuth demo account with free raster allowance and the saved demo creative. The reviewer approves the quoted one-image output set before confirmation.",
+              "description": "Use the normal non-unlimited OAuth demo account with free raster allowance and the saved demo creative. Restore Images mode if the Animation case ran first, retaining its independently saved raster output. The reviewer approves the quoted one-image output set before confirmation.",
               "prompt": "Quote one downloadable raster ad from the saved demo creative at its current revision. Show the free allowance and wait for my approval. After I approve, generate the image and return its ready file.",
-              "tools_triggered": "formatry_get_studio_creative, formatry_create_studio_export_quote, formatry_confirm_studio_export_quote, formatry_wait_for_generation_job, formatry_get_artifact_manifest, formatry_download_artifact_file",
+              "tools_triggered": "formatry_get_studio_creative, formatry_set_studio_workspace_mode, formatry_create_studio_export_quote, formatry_confirm_studio_export_quote, formatry_wait_for_generation_job, formatry_get_artifact_manifest, formatry_download_artifact_file",
               "expected_behavior": "Return a server-issued raster quote with billingMode free and the real free allowance. After approval, confirm with an unchanged quote id and stable idempotency key, consume one canonical free raster unit without credit debit, follow the existing job to succeeded, require a ready artifact manifest, and return the file as an authenticated MCP resource. A protected preview alone is not the requested deliverable."
             },
             {
               "description": "Two-step case: inspect the demo creative and propose changing only its CTA to Book a demo, or Schedule a demo if the saved CTA is already Book a demo. The reviewer then explicitly confirms that exact edit.",
               "prompt": "Inspect the saved demo creative and propose changing only its CTA to Book a demo, or Schedule a demo if it is already Book a demo. Wait for my confirmation before applying the edit.",
-              "tools_triggered": "formatry_get_studio_creative, formatry_apply_studio_command",
+              "tools_triggered": "formatry_get_studio_creative, formatry_set_studio_copy",
               "expected_behavior": "Propose the typed set_copy CTA edit, wait for explicit confirmation, then apply it with the matching creative ids, exact expectedRevision, commandId and idempotency key. Re-read the creative to verify only the confirmed field changed."
             }
           ],
@@ -96,11 +101,11 @@
           ]
         },
         "commerce": false,
-        "commerce_description": "No checkout, payment collection, credit sale or subscription creation. Raster exports use the connected account's free allowance or already-included subscription quota/unlimited access. Included-export confirmation requires exact approved quote units and cannot debit purchased-credit balances."
+        "commerce_description": "No checkout, payment collection, credit sale, subscription creation or upgrade promotion. Images uses the shared free-image allowance or existing ordinary account credits; Animation uses the same ordinary account balance as Studio. Credit confirmation requires a fresh quote and exact approved cost. No new access is purchased. Legacy included-only approvals retain their original spending restriction."
       },
       "publication": {
         "countries": [],
-        "release_notes": "Native campaign projects and independent concepts, local file transfer, revision-safe edits and verified raster delivery. Approved exports may use free-image allowance or existing included subscription quota/unlimited access. No purchased-credit fallback, credit sale, subscription signup, checkout or upgrade promotion."
+        "release_notes": "Edit Brand Kits, Image Flow graphs, product mockups, App Store storyboards and native editor scenes. Plan ad campaigns and save private social drafts in eligible workspaces. Download saved assets and resume edits at their saved revision."
       }
     }
   }

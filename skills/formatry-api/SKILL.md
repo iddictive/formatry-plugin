@@ -1,69 +1,64 @@
 ---
 name: formatry-api
-description: Create advertising images from product photos and brand copy, adapt designs for posts, stories and banners, and edit saved Formatry creatives.
+description: Create and edit Formatry ads, Brand Kits, Brand Pack objects, App Store screenshots, Image Flow graphs and editor scenes. Plan campaigns and prepare private SuperSMM drafts.
 ---
 
 # Formatry API
 
 Use the bundled hosted `formatry-api` MCP tools for Formatry previews and saved Studio creative workflows. Local stdio is a developer-only opt-in and is not the plugin default.
 
+## Working across apps
+
+Use the named tools exposed by the connected workspace. If a new permission is missing, reconnect for that permission. Never treat a missing grant or pilot restriction as a missing object.
+- Brand: list and read the selected kit before changing it. Patch at its exact updatedAt. Preview the chosen Brand Pack scene and retain the receipt for its quote.
+- Image Flow: read the editable document before replacing it. A quote is not a run. Confirm only the exact approved costs. Read the pinned run's results and use the returned asset ID for Studio or a download.
+- App Store Pack: start or open the storyboard, import real captures, edit at the returned revision and preview before quoting.
+- Loopmaker, Mockup Lens and Moootion: use the native scene tools, not the older Bloop schema. Save with library asset IDs and read the same revision back. A scene link is not a video or capture.
+- SuperSMM and Ads: read the calendar or campaign first. Save a private draft or local plan and read it back. Never schedule, publish, submit to a provider or change a budget on a drafting request.
+
 ## Workflow
 
-1. Call `formatry_connection_status` first.
-2. If authentication is missing, tell the user to complete the MCP client's native OAuth sign-in. In Codex, `codex mcp login formatry-api` starts that flow. Only mention a scoped key at `/studio/settings/developer` when the user explicitly chose the manual API-key compatibility path; never ask them to paste the secret.
-3. Call `formatry_check_balance` and `formatry_get_preview_quota` before generation or preview work.
-4. Call `formatry_list_assets` to reuse suitable ready assets. For user-authorized local sources, use the native file workflow below. A remote MCP server cannot read local paths. Only when a compatible host supplies an authorized file object containing `download_url` and `file_id`, use `formatry_upload_asset_file`; never invent that object or its URL.
-5. For campaign work, continue to the saved creative workflow below without creating a generic preview first. Preview the actual edited creative at step 7. Use `formatry_create_preview` only when the user wants a standalone preview without a saved creative, with a stable idempotency key. Stop on exhausted quota until the returned reset time.
-6. For a new campaign, call `formatry_start_creative` with the requested project name, an optional first-creative name and a stable idempotency key. Retain the returned ids. It creates saved design data only, not a render or export. Read the new creative, then continue with typed operations. Existing grants may need native reauthorization for `projects:write`; never bypass a scope refusal. For a saved Studio creative, read its exact revision and propose one typed edit. Apply it with `formatry_apply_studio_command` when the user has authorized that edit. An explicit instruction to make an ordinary edit supplies authorization; a request to propose or inspect does not. Honor an explicit request to wait for separate confirmation.
-7. Create an exact-revision preview with `formatry_create_studio_creative_preview`.
-8. Read the saved creative revision, call `formatry_create_studio_export_quote` with `current` or `selected` output scope, and show the output set, `billingMode`, `freeUnits` and `freeRemaining`. After the user confirms a free raster quote, call `formatry_confirm_studio_export_quote` with the server-issued quote id and a stable idempotency key. Follow `job.id` through `formatry_wait_for_generation_job`, require a ready `formatry_get_artifact_manifest`, and save each requested file with the native download workflow below. Compatible resource-aware hosts can instead use `formatry_download_artifact_file`. Non-free quotes can use formatry_confirm_included_export only with an exact approvedUnits value and an existing included subscription/unlimited allowance. Included subscription exports cannot debit purchased-credit balances. If that allowance is unavailable, explain the entitlement limit without initiating checkout or promoting an upgrade. No raw generation, pricing, provider or render fields are accepted.
+### 1. Connection and Authentication
+Call `formatry_connection_status` only when account or authentication context is unknown or an operation returns 401. If authentication is missing, start native OAuth sign-in (`codex mcp login formatry-api` in Codex). Keep identity verification and terms/permission choices in the connection window; never ask for passwords or codes in chat. Only mention a scoped key at `/studio/settings/developer` when the user explicitly chose manual API-key configuration; never ask them to paste the secret.
+
+### 2. Standalone Previews
+When the user asks for a preview without an existing creative, call `formatry_create_preview` directly with a stable `idempotencyKey` and a supported `sizeId`. For example, `sizeId: "square-1080"` selects a 1080×1080 canvas; `square` is not a valid id. A custom format needs matching `sizeId` and `customSize.id` (such as `custom-1080x1080`) plus numeric width/height, not dimensions alone. Use the tool schema for other supported formats. Do not make preparatory balance, quota, or asset listing calls: the preview endpoint enforces rate limits and quota internally and returns quota metadata in its response. Inspect `formatry_get_preview_quota` only when the user explicitly asks about preview limits, when planning large batch previews, or upon receiving `429 PREVIEW_QUOTA_EXCEEDED` / `PREVIEW_RATE_LIMITED`.
+
+Use `copy.headline` for the main text, `copy.subtitle` for supporting text, `copy.cta` for the action and `copy.descriptor` for a footer note; `title` is not a copy field. Present the actual returned image or moving preview using the host's native image/resource presentation; a prose description does not show the preview. If the host collapses tool images, the existing image remains in that tool result: open it when supported instead of rendering again. State a real host display limitation plainly rather than claiming an unseen preview was shown.
+
+### 3. Saved Studio Creative Workflows
+For campaign design or editing existing work, do not generate generic standalone previews:
+- **Inspect State:** Use `formatry_get_studio_creative` to read the exact persisted revision.
+- **Preview Saved Creative:** Use `formatry_create_studio_creative_preview` for Images stills. For Animation, use `formatry_create_studio_animation_preview` to inspect the moving WebP.
+- **Apply Edits:** Use the explicit operation tool (e.g. `formatry_set_studio_copy` for copy, `formatry_apply_studio_preset` for presets) with matching target IDs, UUID `commandId`, exact `expectedRevision`, and stable `idempotencyKey`. Re-read the creative revision and preview the exact updated revision after changes.
+- **Campaign Creation & Multi-variant details:** See [references/campaign-export-workflow.md](references/campaign-export-workflow.md).
+- **Animation Details:** See [references/animation-banners.md](references/animation-banners.md).
+
+### Bloop Scenes
+For an existing Bloop Templates or Camera scene, discover it with `formatry_list_bloop_scenes` and read the exact revision with `formatry_get_bloop_scene`. Preserve the returned scene mode and document; match source metadata by media ID. Discover independently saved designs with `formatry_list_creative_variants` or read a named design with `formatry_get_creative_variant`.
+
+For an authorized scene change, preserve the full read document and its existing media, then call `formatry_save_bloop_scene` with the exact `expectedRevision`, scene `mode` and a stable `idempotencyKey`. Refer to unchanged files as `{id, retained:true}`; use the tool schema for new workspace assets or verified creative sources. To copy a saved media file to a new scene in the same project, call `formatry_stage_bloop_scene_copy` with the source revision, source and target IDs, and a stable key; then pass its `stagedId` and `copyFrom` with the target media ID to `formatry_save_bloop_scene`. The copy uses workspace storage, requires `creatives:read` and `creatives:write`, and rejects a missing or changed source. Retry an interrupted staging operation with the same arguments and key; do not create a replacement while its outcome is unresolved. New asset or creative references require `assets:read` or `artifacts:read` respectively. On conflict, re-read and reconcile rather than overwriting a newer scene.
+
+To prepare a creative source, quote one saved size with `formatry_create_studio_export_quote`, `rasterSource:true`, `scope:"selected"`, `sizeId`, and the desired `variantRef`. Quoting does not start a job. Follow the existing free/paid confirmation and delivery workflow below; never start a paid job without approval of its exact cost. Scene rendering and export require a working interactive Bloop client; these tools save data, not rendered Bloop output. They do not provide a client export runner.
+
+### 4. Quoting and Delivery
+1. Call `formatry_create_studio_export_quote` with `current` or `selected` output scope to display the output set, billing mode, and applicable cost/allowance.
+2. For free raster quotes: confirm the authorized output set via `formatry_confirm_studio_export_quote` using the quote ID and idempotency key. Honor any request to wait for separate confirmation; a quote-only request never authorizes export.
+3. For non-free Images or Animation: inspect balance, present the fresh quote's ordinary credit cost (`fundingSource: account_balance`), and require explicit approval before calling `formatry_confirm_credit_export` with exact matching `approvedUnits`.
+4. Await completion with `formatry_wait_for_generation_job`, verify a ready `formatry_get_artifact_manifest`, and retrieve files using `formatry_download_artifact_file` (or the native file helper in Codex).
+
+If a confirmation response is lost or unclear, call `formatry_get_studio_export_quote_status` with the same quote and original confirmation idempotency key. An `issued` result is only a momentary observation: the confirmation may still be in flight. Preserve that quote and key and reconcile the same confirmation before creating another quote; do not infer that no job or charge occurred.
+
+### 5. Local File Handling in Codex
+Use the bundled helper `scripts/formatry-files.mjs` for local filesystem files. Local paths are never passed to remote MCP tools. For local uploads use `formatry_prepare_asset_upload` and `formatry_complete_asset_upload`; for downloads use `formatry_prepare_artifact_download`. See [references/native-file-helper.md](references/native-file-helper.md) for complete file and video container guidelines.
 
 ## Boundaries
 
-- This plugin supports raster advertising images only. Do not create, preview, edit or export video, App Store packs, review documents or editable vector outputs. Choose a raster creative instead.
+When the user wants to edit visually, call `formatry_open_studio` with the saved creative's `projectId` and `creativeId`. In MCP Apps hosts this opens the interactive surface for that same creative. A successful opener alone does not prove the interface appeared. After manual edits, read the current saved revision before the next agent command; reconcile conflicts instead of overwriting newer changes. If the host lacks embedded UI support, state that limitation and continue with actual tool previews and delivered files.
 
+- Support Images (PNG/JPG/WebP) and Animation (animated WebP, GIF, MP4). The separate Studio Video workspace and HTML5 export are unavailable. Saved Bloop Templates and Camera scene data is handled by the scene tools above; a Bloop client remains responsible for its visual playback and export. Native file ingestion can store an existing video in the `media` slot; it cannot bind that video into an Images or Animation scene. App Store packs, review documents and editable vector outputs remain outside this plugin.
 - Do not call internal Formatry admin, payment, worker, renderer, or storage routes.
 - Do not print API keys, signed upload URLs, signed download URLs, cookies, or payment data.
 - Do not store raw IP addresses, user agents, client markers, temporary trial secrets, or signed URLs in evidence.
-- A preview is not a downloadable deliverable. Require a succeeded generation job and ready artifact manifest before returning raster files. Never initiate checkout, purchase credits/subscriptions or use purchased-credit balances through the hosted tools. Included subscription quota requires the exact authorized quote and the separate included-export tool.
+- A preview is not a downloadable deliverable. Require a succeeded generation job and ready artifact manifest before returning files. Never initiate checkout or purchase credits/subscriptions. Non-free exports consume only the exact approved cost from the existing ordinary account balance through `formatry_confirm_credit_export`. Animation never uses the free-image confirmation route.
 - Pass local paths only to the bundled helper under the host's ordinary filesystem and execution permissions. Never put local paths into remote MCP arguments. The local trial tool and developer-only stdio server are not part of this workflow.
-
-
-## Native files in Codex
-
-Use the bundled `scripts/formatry-files.mjs` relative to this skill's directory. Resolve that installed path; do not download or rewrite the helper. It requires Node 22+ and the client's permitted shell/filesystem tools, not a local MCP server. Execute with the user's selected workspace as the current directory. Respect host permission refusals. If shell/files are unavailable, report that limit rather than claiming delivery.
-
-For input files:
-Resolve user attachments through the host's supported attachment/materialization tools first. Verify that actual readable bytes are present in the selected workspace. If an authorized source exists elsewhere, use permitted host file tools to copy it into that workspace; do not broaden the helper root, escape through symlinks, invent a download URL, or mistake an attachment id for a filesystem path. Report an actual materialization blocker precisely.
-
-1. Run `node <skill-directory>/scripts/formatry-files.mjs inspect <workspace-relative-source>` to obtain the exact filename, MIME type, byte length, SHA-256 and supported dimensions. Never read account credentials or Codex authentication storage.
-2. Call `formatry_prepare_asset_upload` with that metadata, a supported asset slot and a stable idempotency key. The source must be user-authorized for upload to Formatry. No local path, public URL or file contents belong in MCP arguments.
-3. Run the helper's `upload <workspace-relative-source>` command with the returned `transfer` object as JSON on stdin through the client's supported input mechanism. Do not put tickets in command-line arguments, environment variables, saved scripts, user-facing messages, logs or files; never display the transfer object to the user. Use the host's supported process-input mechanism; do not echo the input. MCP and execution tool records may retain this short-lived capability, so it must never grant reusable account access. The helper checks the source has not changed and sends bytes only to Formatry.
-4. After `status: uploaded`, call `formatry_complete_asset_upload` using the original uploadId, assetId, byteLength, sha256 and a stable completion idempotency key. Keep the returned ready asset id for binding. A prepared intent alone is not a completed upload.
-
-For outputs:
-1. Require the existing job to succeed and its artifact manifest to be ready. Select only the requested file ids.
-2. Call `formatry_prepare_artifact_download` for one file, then run `download <workspace-relative-output>` with its transfer object on stdin as above. Choose a new output filename; the helper never overwrites existing files.
-3. Require `status: saved` and the verified SHA-256/byteLength, then open or inspect the actual local file with the host's supported tools. Deliver the saved artifact using the host's native file presentation. A manifest, private URL or planned path is not a delivered file.
-
-Each transfer is purpose-bound, expires within two minutes, is limited to 25 MiB, and is rechecked against active account/OAuth authorization. On `TRANSFER_EXPIRED` or `TRANSFER_EXPIRED_OR_REVOKED`, prepare the same file once again through MCP. If authorization is denied, follow native OAuth recovery; do not loop or ask for secrets. Other integrity errors require inspecting the source/result, not silently recreating generation. For larger archives use individual manifest files within the limit. Keep existing quote, revision, idempotency, quota and paid-spend protections.
-
-## Own a campaign through delivery
-
-When the user asks for a finished campaign, continue through the authorized steps instead of stopping after a proposal, job id or preview. Use their objective, audience, source assets, brand, requested channels/formats, copy and output count. Ask only for a missing decision that materially changes the work; otherwise state a reasonable assumption and proceed. A request to propose only, or to wait for a separate confirmation, still limits execution.
-
-- Reuse account-owned assets and Brand Kit/presets when relevant; preserve exact source fingerprints. Never invent unavailable source images or licensing rights.
-- Start or resume the correct saved creative. Keep the returned project/creative ids, exact revision, operation idempotency keys, quote id, job id and artifact/file ids. If the host permits saving run state, keep only these non-secret references and user-facing output paths in the selected workspace. Never save credentials, capabilities or signed URLs. After interruption, read current state and resume the existing job before creating anything new.
-- Apply cohesive typed design operations within the tool schema. Read back the creative after mutation. On revision conflict, read the new state and reconcile the user's intent; never silently force an older document over it.
-- Check the whole preview: copy, clipping, brand assets, CTA, contrast, spacing, hierarchy and the requested aspect ratios. Preview a representative output for each distinct layout and inspect actual pixels with host tools. Fix concrete defects within scope, without generating unrequested variants or burning allowance on endless retries.
-- Quote exactly the requested free raster output set. An explicit user authorization to produce that bounded free set can cover its confirmation; show the real allowance and obtain a decision if output count, cost or requested scope changes. If the user specifically asked for proposal → separate confirmation (including a reviewer demo), preserve that sequence. For non-free terms, use the separate included-export tool only when the requested set is already covered by the account's subscription quota/unlimited entitlement. Explain unavailable access without promoting an upgrade.
-- Follow each accepted job to a terminal state with returned polling guidance. Retry transient reads with bounded backoff. Never create a replacement job merely because a read timed out. Surface a terminal failure with its safe code and retain the original identifiers for recovery.
-- Save every requested ready file, verify it, inspect the result, and present the actual deliverables in the host. Summarize filenames/formats, successful output count and any unresolved limitation. Do not claim a campaign is complete while a requested output is missing or unverified.
-
-For several independent concepts in one campaign, call `formatry_add_creative` for each requested named concept using the same projectId and a distinct stable creation key. It creates a blank raster creative; configure it with typed operations and a current revision. Retrying the same name/key returns the existing creative and its current revision without resetting later edits. A renamed or archived target returns a conflict with its ids for inspection; do not silently create a duplicate or reactivate it. This tool does not clone an existing design. Multiple output sizes within one concept use supported per-size configuration and selected-output export.
-
-## Existing included subscription exports
-
-For a non-free raster quote, inspect the account's current subscriptionQuota and unlimited entitlement. Only if the user's authorized output set is covered by that already-existing allowance, call `formatry_confirm_included_export` with the exact quote id, its creditsRequired as approvedUnits, and a stable idempotency key. Explain the quoted units and obtain approval if the user's request did not already authorize that bounded quota use. This consumes subscription allowance only; it never falls back to any credit balance. An unlimited entitlement creates the existing job without a debit. A stale or insufficient allowance fails without a new job or charge. Do not silently substitute this route for an explicitly free-only request.
-
-If no included entitlement covers the request, explain that the feature is unavailable with the current allowance. Do not display plans, promote upgrades, sell credits, create subscriptions, initiate checkout or link to transactional billing pages. Buying new access is not part of this plugin. The user may independently manage their account outside the plugin; do not direct a purchase flow. Preserve explicit separate confirmations requested for review demos and all host safety requirements.

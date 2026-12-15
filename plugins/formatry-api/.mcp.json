@@ -2,7 +2,11 @@
   "mcpServers": {
     "formatry-api": {
       "type": "http",
-      "url": "https://formatry.cc/api/mcp"
+      "url": "https://formatry.cc/api/mcp",
+      "oauth": {
+        "clientId": "https://formatry.cc/oauth/clients/codex-native",
+        "callbackUrl": "http://127.0.0.1/callback"
+      }
     }
   }
 }

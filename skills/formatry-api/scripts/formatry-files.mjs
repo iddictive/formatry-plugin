@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { createHash, randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import * as fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +11,12 @@ const ENDPOINT = 'https://formatry.cc/api/mcp/transfers/file';
 const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_STDIN_BYTES = 16384;
 const MIME_TYPES = { '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.avif':'image/avif', '.gif':'image/gif', '.svg':'image/svg+xml', '.ttf':'font/ttf', '.otf':'font/otf', '.woff':'font/woff', '.woff2':'font/woff2' };
+const VIDEO_TYPES = { '.mp4':['video/mp4','mov'], '.mov':['video/quicktime','mov'], '.m4v':['video/x-m4v','mov'], '.webm':['video/webm','matroska'], '.ogg':['video/ogg','ogg'], '.ogv':['video/ogg','ogg'] };
+const MAX_VIDEO_PIXELS = 40_000_000;
+const MAX_VIDEO_EDGE = 8192;
+const MAX_VIDEO_DURATION_SECONDS = 60;
+const VIDEO_PROCESS_TIMEOUT_MS = 60000;
+const MAX_VIDEO_FRAME_BYTES = 48 * 1024 * 1024;
 const fail = code => { throw new Error(code); };
 const inside = (root, file) => { const rel=path.relative(root,file); return rel !== '..' && !rel.startsWith('..'+path.sep) && !path.isAbsolute(rel); };
 
@@ -40,10 +48,58 @@ function mimeFor(bytes,name){
   return MIME_TYPES[path.extname(name).toLowerCase()]??fail('FILE_TYPE_UNSUPPORTED');
 }
 
-export async function inspectFile(file,{root=process.cwd()}={}){
+// Local admission is only a preflight. The shared upload completion service
+// independently decodes the exact uploaded bytes and enforces slot/tenant policy.
+async function videoProcess(binary,args,maxBytes,{spawnProcess=spawn,timeoutMs=VIDEO_PROCESS_TIMEOUT_MS}={}){
+  return new Promise((resolve,reject)=>{
+    const child=spawnProcess(binary,args,{stdio:['ignore','pipe','pipe'],shell:false,
+      env:{PATH:process.env.PATH,LANG:'C',AV_LOG_FORCE_NOCOLOR:'1'}});
+    const chunks=[];let size=0,stderrSize=0,error,killTimer;
+    const stop=code=>{if(error)return;error=new Error(code);child.kill('SIGTERM');killTimer=setTimeout(()=>child.kill('SIGKILL'),1000);killTimer.unref();};
+    const timer=setTimeout(()=>stop('VIDEO_INSPECTION_TIMEOUT'),Math.min(VIDEO_PROCESS_TIMEOUT_MS,Math.max(1,timeoutMs)));
+    child.stdout.on('data',chunk=>{size+=chunk.length;if(size>maxBytes)stop('VIDEO_INSPECTION_OUTPUT_LIMIT');else if(!error)chunks.push(chunk);});
+    child.stderr.on('data',chunk=>{stderrSize+=chunk.length;if(stderrSize>128*1024)stop('VIDEO_INSPECTION_OUTPUT_LIMIT');});
+    child.once('error',()=>{error??=new Error('VIDEO_TOOLS_UNAVAILABLE');});
+    child.once('close',code=>{clearTimeout(timer);clearTimeout(killTimer);if(error)reject(error);else if(code!==0)reject(new Error('VIDEO_DECODE_FAILED'));else resolve(Buffer.concat(chunks,size));});
+  });
+}
+
+function videoDimensions(width,height){
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width>MAX_VIDEO_EDGE||height>MAX_VIDEO_EDGE||width*height>MAX_VIDEO_PIXELS)fail('VIDEO_DIMENSIONS_UNSUPPORTED');
+  return {width,height};
+}
+
+async function inspectVideo(bytes,extension,runtime){
+  const [mimeType,demuxer]=VIDEO_TYPES[extension];
+  const scratch=await fs.mkdtemp(path.join(os.tmpdir(),'formatry-native-video-'));
+  try {
+    const source=path.join(scratch,'source'+extension);await fs.writeFile(source,bytes,{mode:0o600,flag:'wx'});
+    // Force a media demuxer; a disguised playlist must never resolve URLs or
+    // workspace files. MOV external data references are explicitly disabled.
+    const input=['-protocol_whitelist','file,pipe','-f',demuxer,
+      ...(demuxer==='mov'?['-enable_drefs','0','-use_absolute_path','0']:[]),source];
+    const probe=await videoProcess('ffprobe',['-v','error','-threads','1',...input.slice(0,-1),'-show_entries','stream=codec_type,width,height,duration:format=format_name,duration','-of','json',source],1024*1024,runtime);
+    let info;try{info=JSON.parse(probe.toString('utf8'));}catch{fail('VIDEO_DECODE_FAILED');}
+    const streams=info.streams?.filter(stream=>stream.codec_type==='video');
+    if(!Array.isArray(streams)||streams.length!==1)fail('VIDEO_STREAM_UNSUPPORTED');
+    const stream=streams[0];videoDimensions(stream.width,stream.height);
+    const duration=Number(stream.duration)>0?Number(stream.duration):Number(info.format?.duration);
+    if(!Number.isFinite(duration)||duration<=0||duration>MAX_VIDEO_DURATION_SECONDS)fail('VIDEO_DURATION_UNSUPPORTED');
+    const names=String(info.format?.format_name??'').split(',');
+    if(!(demuxer==='mov'?names.includes('mov')||names.includes('mp4'):demuxer==='matroska'?names.includes('webm'):names.includes('ogg')))fail('VIDEO_CONTAINER_MISMATCH');
+    const frame=await videoProcess('ffmpeg',['-nostdin','-hide_banner','-loglevel','error','-xerror','-threads','1',...input.slice(0,-1),'-i',source,'-map','0:v:0','-frames:v','1','-an','-sn','-dn','-threads','1','-f','image2pipe','-vcodec','png','pipe:1'],MAX_VIDEO_FRAME_BYTES,runtime);
+    if(frame.length<33||!frame.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))fail('VIDEO_FRAME_INVALID');
+    return {mimeType,...videoDimensions(frame.readUInt32BE(16),frame.readUInt32BE(20))};
+  } finally {await fs.rm(scratch,{recursive:true,force:true});}
+}
+
+export async function inspectFile(file,{root=process.cwd(),videoRuntime}={}){
   const {bytes,resolved}=await readLocal(file,root);const fileName=path.basename(resolved);
-  const mimeType=mimeFor(bytes,fileName);
+  const extension=path.extname(fileName).toLowerCase();
+  const video=VIDEO_TYPES[extension]?await inspectVideo(bytes,extension,videoRuntime):null;
+  const mimeType=video?.mimeType??mimeFor(bytes,fileName);
   return {fileName,mimeType,byteLength:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),
+    ...(video?{width:video.width,height:video.height}:{}),
     ...(mimeType==='image/png' && bytes.length>=24 ? {width:bytes.readUInt32BE(16),height:bytes.readUInt32BE(20)} : {})};
 }
 

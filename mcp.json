@@ -18,7 +18,13 @@
           "creatives:read",
           "creatives:write",
           "presets:read",
-          "brand:read"
+          "brand:read",
+          "presets:write",
+          "brand:write",
+          "deliveries:write",
+          "image-flow:read",
+          "image-flow:write",
+          "social:read"
         ]
       }
     }
